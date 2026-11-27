@@ -215,7 +215,8 @@
 			return;
 		}
 		if (!logout) await oauthCallbackHandler();
-		form = $page.url.searchParams.get('form');
+		form =
+			$config?.features?.enable_password_auth === false ? null : $page.url.searchParams.get('form');
 
 		// Auto-redirect to SSO when OAUTH_AUTO_REDIRECT is enabled and the
 		// deployment is unambiguously SSO-only (single provider, no login form,

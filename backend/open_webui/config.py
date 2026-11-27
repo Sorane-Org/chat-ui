@@ -2598,6 +2598,7 @@ if JWT_EXPIRES_IN == '-1':
 ENABLE_OAUTH = os.getenv('ENABLE_OAUTH', 'True').lower() == 'true'
 
 ENABLE_OAUTH_SIGNUP = os.getenv('ENABLE_OAUTH_SIGNUP', 'False').lower() == 'true'
+ENABLE_OAUTH_FIRST_USER_ADMIN = os.getenv('ENABLE_OAUTH_FIRST_USER_ADMIN', 'True').lower() == 'true'
 
 OAUTH_AUTO_REDIRECT = os.getenv('OAUTH_AUTO_REDIRECT', 'False').lower() == 'true'
 
@@ -2607,6 +2608,10 @@ OAUTH_REFRESH_TOKEN_INCLUDE_SCOPE = os.getenv('OAUTH_REFRESH_TOKEN_INCLUDE_SCOPE
 OAUTH_MERGE_ACCOUNTS_BY_EMAIL = os.getenv('OAUTH_MERGE_ACCOUNTS_BY_EMAIL', 'False').lower() == 'true'
 
 OAUTH_PROVIDERS = {}
+
+
+def has_sorane_account(oauth: dict | None) -> bool:
+    return bool(OAUTH_PROVIDERS.get('oidc', {}).get('sorane_account') and (oauth or {}).get('oidc'))
 
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 
@@ -2660,6 +2665,8 @@ OAUTH_CLIENT_ID = os.getenv('OAUTH_CLIENT_ID', '')
 OAUTH_CLIENT_SECRET = os.getenv('OAUTH_CLIENT_SECRET', '')
 
 OPENID_PROVIDER_URL = os.getenv('OPENID_PROVIDER_URL', '')
+SORANE_OIDC_DISCOVERY_URL = 'https://auth.sorane.ai/.well-known/openid-configuration'
+SORANE_AVATAR_SETTINGS_URL = 'https://accounts.sorane.ai/settings?edit=avatar'
 
 OPENID_END_SESSION_ENDPOINT = os.getenv('OPENID_END_SESSION_ENDPOINT', '')
 
@@ -2872,6 +2879,7 @@ async def load_oauth_providers():
         OAUTH_PROVIDERS['oidc'] = {
             'name': config.get('oauth.provider_name'),
             'register': oidc_oauth_register,
+            'sorane_account': oauth_client_id == 'sorane-chat' and openid_provider_url == SORANE_OIDC_DISCOVERY_URL,
         }
 
     feishu_client_id = config.get('oauth.feishu.client_id')

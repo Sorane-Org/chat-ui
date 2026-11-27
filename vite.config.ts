@@ -52,6 +52,8 @@ export default defineConfig({
 		esbuildOptions: { target: 'es2022' }
 	},
 	server: {
+		allowedHosts: ['chat.sorane.ai', 'localhost', '127.0.0.1'],
+		hmr: false,
 		proxy: {
 			'/api': {
 				target: backendTarget,
@@ -74,6 +76,26 @@ export default defineConfig({
 				target: backendTarget,
 				changeOrigin: true,
 				ws: true
+			},
+			'/cache': {
+				target: backendTarget,
+				changeOrigin: true
+			},
+			'/health': {
+				target: backendTarget,
+				changeOrigin: true
+			},
+			'/ready': {
+				target: backendTarget,
+				changeOrigin: true
+			},
+			'/manifest.json': {
+				target: backendTarget,
+				changeOrigin: true
+			},
+			'/opensearch.xml': {
+				target: backendTarget,
+				changeOrigin: true
 			}
 		}
 	},

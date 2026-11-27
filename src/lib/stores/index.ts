@@ -459,6 +459,7 @@ type Config = {
 	status: boolean;
 	name: string;
 	version: string;
+	sorane_avatar_settings_url?: string;
 	default_locale: string;
 	i18n?: I18nOverrides;
 	default_models: string;
@@ -474,6 +475,7 @@ type Config = {
 		enable_api_keys: boolean;
 		enable_signup: boolean;
 		enable_login_form: boolean;
+		enable_password_auth?: boolean;
 		enable_web_search?: boolean;
 		enable_web_search_confirmation?: boolean;
 		web_search_confirmation_content?: string;

@@ -19,6 +19,7 @@ from ldap3.utils.dn import parse_dn
 from open_webui.config import (
     ENABLE_PASSWORD_AUTH,
     OAUTH_PROVIDERS,
+    has_sorane_account,
     oauth_client_kwargs,
 )
 from open_webui.constants import ERROR_MESSAGES
@@ -261,9 +262,12 @@ async def update_profile(
     db: AsyncSession = Depends(get_async_session),
 ):
     if session_user:
+        update_data = form_data.model_dump()
+        if form_data.profile_image_url is None or has_sorane_account(session_user.oauth):
+            update_data.pop('profile_image_url')
         user = await Users.update_user_by_id(
             session_user.id,
-            form_data.model_dump(),
+            update_data,
             db=db,
         )
         if user:
@@ -272,7 +276,7 @@ async def update_profile(
                 EVENTS.USER_PROFILE_UPDATED,
                 actor=session_user,
                 subject_id=session_user.id,
-                data={'updated_fields': list(form_data.model_dump().keys())},
+                data={'updated_fields': list(update_data)},
             )
             return user
         else:
@@ -325,8 +329,7 @@ async def update_password(
     session_user=Depends(get_current_user),
     db: AsyncSession = Depends(get_async_session),
 ):
-    # Trusted-header auth mode delegates passwords to the reverse proxy
-    if WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
+    if not ENABLE_PASSWORD_AUTH or WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.ACTION_PROHIBITED)
     if session_user:
         authenticated = await Auths.authenticate_user(
@@ -858,6 +861,9 @@ async def signup(
     form_data: SignupForm,
     db: AsyncSession = Depends(get_async_session),
 ):
+    if not ENABLE_PASSWORD_AUTH:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.ACTION_PROHIBITED)
+
     has_users = await Users.has_users(db=db)
 
     if WEBUI_AUTH:

@@ -10,7 +10,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response
-from open_webui.config import DEFAULT_USER_PERMISSIONS
+from open_webui.config import DEFAULT_USER_PERMISSIONS, has_sorane_account
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.events import EVENTS, publish_event
 from open_webui.env import ENABLE_PROFILE_IMAGE_URL_FORWARDING, PROFILE_IMAGE_ALLOWED_MIME_TYPES, STATIC_DIR
@@ -836,12 +836,13 @@ async def get_user_oauth_sessions_by_id(
 async def get_user_profile_image_by_id(user_id: str, user=Depends(get_verified_user)):
     user = await Users.get_user_by_id(user_id)
     if user:
+        headers = {'Cache-Control': 'private, no-store'} if has_sorane_account(user.oauth) else {}
         if user.profile_image_url:
             if user.profile_image_url.startswith('http'):
                 if ENABLE_PROFILE_IMAGE_URL_FORWARDING:
                     return Response(
                         status_code=status.HTTP_302_FOUND,
-                        headers={'Location': user.profile_image_url},
+                        headers={**headers, 'Location': user.profile_image_url},
                     )
                 # When forwarding is disabled, fall through to the
                 # default image to prevent client-side IP/UA/Referer
@@ -853,19 +854,20 @@ async def get_user_profile_image_by_id(user_id: str, user=Depends(get_verified_u
                     media_type = header.split(';')[0].lstrip('data:').lower()
 
                     if media_type not in PROFILE_IMAGE_ALLOWED_MIME_TYPES:
-                        return FileResponse(f'{STATIC_DIR}/user.png')
+                        return FileResponse(f'{STATIC_DIR}/user.png', headers=headers)
 
                     return Response(
                         content=image_data,
                         media_type=media_type,
                         headers={
+                            **headers,
                             'Content-Disposition': 'inline',
                             'X-Content-Type-Options': 'nosniff',
                         },
                     )
                 except Exception as e:
                     pass
-        return FileResponse(f'{STATIC_DIR}/user.png')
+        return FileResponse(f'{STATIC_DIR}/user.png', headers=headers)
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

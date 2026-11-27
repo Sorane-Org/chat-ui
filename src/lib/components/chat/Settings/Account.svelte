@@ -4,6 +4,7 @@
 	import { onMount, getContext } from 'svelte';
 
 	import { user, config } from '$lib/stores';
+	import { WEBUI_API_BASE_URL } from '$lib/constants';
 	import {
 		updateUserProfile,
 		createAPIKey,
@@ -45,6 +46,7 @@
 	let _gender = '';
 	let gender = '';
 	let dateOfBirth = '';
+	$: avatarSettingsUrl = $config?.sorane_avatar_settings_url;
 
 	let showAPIKeys = false;
 
@@ -144,7 +146,7 @@
 			return false;
 		}
 
-		if (name !== $user?.name) {
+		if (!avatarSettingsUrl && name !== $user?.name) {
 			if (profileImageUrl === generateInitialsImage($user?.name) || profileImageUrl === '') {
 				profileImageUrl = generateInitialsImage(name);
 			}
@@ -152,7 +154,7 @@
 
 		const updatedUser = await updateUserProfile(localStorage.token, {
 			name: name,
-			profile_image_url: profileImageUrl,
+			...(!avatarSettingsUrl && { profile_image_url: profileImageUrl }),
 			bio: bio ? bio : null,
 			gender: gender ? gender : null,
 			date_of_birth: dateOfBirth ? dateOfBirth : null
@@ -254,12 +256,32 @@
 		</h2>
 
 		<UserSettingSection title={$i18n.t('settings.personal.account.sections.profile.title')} first>
-			<UserProfileImage
-				bind:profileImageUrl
-				user={$user}
-				variant="account"
-				displayName={$user?.name}
-			/>
+			{#if avatarSettingsUrl && $user}
+				<div class="mb-2 flex items-center gap-4">
+					<img
+						class="size-10 shrink-0 rounded-full bg-base-100 object-cover ring-1 ring-base-200 dark:bg-base-0/8 dark:ring-base-0/10"
+						src={`${WEBUI_API_BASE_URL}/users/${$user.id}/profile/image`}
+						alt=""
+					/>
+					<div class="flex flex-col items-start gap-1">
+						<span class="text-xs text-base-600 dark:text-base-400">{$user.name}</span>
+						<a
+							class="text-[0.6875rem] text-base-500 underline underline-offset-2 transition-colors duration-100 hover:text-base-700 dark:hover:text-base-300"
+							href={avatarSettingsUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							>{$i18n.t('Edit in Sorane Account')}</a
+						>
+					</div>
+				</div>
+			{:else}
+				<UserProfileImage
+					bind:profileImageUrl
+					user={$user}
+					variant="account"
+					displayName={$user?.name}
+				/>
+			{/if}
 
 			<UserSettingField
 				label={$i18n.t('settings.personal.account.name.label')}

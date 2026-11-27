@@ -37,6 +37,7 @@ from mcp.shared.auth import (
 from open_webui.config import (
     DEFAULT_USER_ROLE,
     ENABLE_OAUTH,
+    ENABLE_OAUTH_FIRST_USER_ADMIN,
     ENABLE_OAUTH_GROUP_CREATION,
     ENABLE_OAUTH_GROUP_MANAGEMENT,
     ENABLE_OAUTH_ROLE_MANAGEMENT,
@@ -1634,18 +1635,14 @@ class OAuthManager(OAuthSessionRefresher):
 
     async def get_user_role(self, user, user_data, *, token_claims: dict | None = None):
         auth_config = await get_oauth_runtime_config()
-        user_count = await Users.get_num_users()
-        if user and user_count == 1:
-            # If the user is the only user, assign the role "admin" - actually repairs role for single user on login
-            log.debug('Assigning the only user the admin role')
-            return 'admin'
-        if not user and user_count == 0:
-            # First-user bootstrap: skip role management gating so the
-            # instance can be initialized.  We intentionally return the
-            # default role here (not 'admin') — admin promotion happens
-            # race-safely *after* insert via get_num_users() == 1.
-            log.debug('First user bootstrap: using default role (admin promotion deferred to post-insert)')
-            return auth_config.DEFAULT_USER_ROLE
+        if ENABLE_OAUTH_FIRST_USER_ADMIN:
+            user_count = await Users.get_num_users()
+            if user and user_count == 1:
+                log.debug('Assigning the only user the admin role')
+                return 'admin'
+            if not user and user_count == 0:
+                # Default to the configured role until the post-insert admin promotion.
+                return auth_config.DEFAULT_USER_ROLE
 
         if auth_config.ENABLE_OAUTH_ROLE_MANAGEMENT:
             log.debug('Running OAUTH Role management')
@@ -2125,6 +2122,9 @@ class OAuthManager(OAuthSessionRefresher):
                 if isinstance(provider_oauth, dict) and provider_oauth.get('sub') != sub:
                     user = await Users.update_user_oauth_by_id(user.id, provider, sub, db=db) or user
 
+            sorane_account = OAUTH_PROVIDERS[provider].get('sorane_account', False)
+            picture_claim = 'picture' if sorane_account else auth_config.OAUTH_PICTURE_CLAIM
+
             if user:
                 user = await self.update_user_role_from_oauth(
                     request=request,
@@ -2163,24 +2163,23 @@ class OAuthManager(OAuthSessionRefresher):
                                 log.debug('Updated email for user %s', user.id)
 
                 # Update profile picture if enabled and different from current
-                if auth_config.OAUTH_UPDATE_PICTURE_ON_LOGIN:
-                    picture_claim = auth_config.OAUTH_PICTURE_CLAIM
-                    if picture_claim:
-                        new_picture_url = user_data.get(
-                            picture_claim,
-                            OAUTH_PROVIDERS[provider].get('picture_url', ''),
+                if picture_claim and (sorane_account or auth_config.OAUTH_UPDATE_PICTURE_ON_LOGIN):
+                    new_picture_url = user_data.get(
+                        picture_claim,
+                        OAUTH_PROVIDERS[provider].get('picture_url', ''),
+                    )
+                    processed_picture_url = await self._process_picture_url(new_picture_url, token.get('access_token'))
+                    # Keep the last Sorane avatar if the provider announced a photo but the fetch failed.
+                    if sorane_account and new_picture_url and processed_picture_url == '/user.png':
+                        processed_picture_url = user.profile_image_url
+                    if processed_picture_url != user.profile_image_url:
+                        updated_user = await Users.update_user_profile_image_url_by_id(
+                            user.id, processed_picture_url, db=db
                         )
-                        processed_picture_url = await self._process_picture_url(
-                            new_picture_url, token.get('access_token')
-                        )
-                        if processed_picture_url != user.profile_image_url:
-                            updated_user = await Users.update_user_profile_image_url_by_id(
-                                user.id, processed_picture_url, db=db
-                            )
-                            if updated_user:
-                                user = updated_user
-                                updated_fields.append('profile_image_url')
-                                log.debug('Updated profile picture for user %s', user.email)
+                        if updated_user:
+                            user = updated_user
+                            updated_fields.append('profile_image_url')
+                            log.debug('Updated profile picture for user %s', user.email)
 
                 if updated_fields:
                     await publish_event(
@@ -2199,7 +2198,6 @@ class OAuthManager(OAuthSessionRefresher):
                     if existing_user:
                         raise HTTPException(400, detail=ERROR_MESSAGES.EMAIL_TAKEN)
 
-                    picture_claim = auth_config.OAUTH_PICTURE_CLAIM
                     if picture_claim:
                         picture_url = user_data.get(
                             picture_claim,
@@ -2231,7 +2229,7 @@ class OAuthManager(OAuthSessionRefresher):
                     # Atomically check if this is the only user *after* the
                     # insert to avoid TOCTOU race on first-user registration.
                     # Matches signup_handler pattern.
-                    if await Users.get_num_users(db=db) == 1:
+                    if ENABLE_OAUTH_FIRST_USER_ADMIN and await Users.get_num_users(db=db) == 1:
                         await Users.update_user_role_by_id(user.id, 'admin', db=db)
                         user = await Users.get_user_by_id(user.id, db=db)
 

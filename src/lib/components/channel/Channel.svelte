@@ -10,6 +10,7 @@
 	import type { Socket } from 'socket.io-client';
 
 	import {
+		WEBUI_NAME,
 		config,
 		channels,
 		channelId as _channelId,
@@ -451,10 +452,10 @@
 				} else {
 					return e.name;
 				}
-			}, '')) + ' / Open WebUI'}
+			}, '')) + ` / ${$WEBUI_NAME}`}
 	/>
 {:else}
-	<PageTitle title={(channel?.name ?? 'Channel') + ' / Open WebUI'} />
+	<PageTitle title={`${channel?.name ?? 'Channel'} / ${$WEBUI_NAME}`} />
 {/if}
 
 {#if !channel || messages === null}

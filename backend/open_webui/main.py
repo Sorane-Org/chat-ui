@@ -53,6 +53,7 @@ from open_webui.config import (
     ENABLE_ADMIN_EXPORT,
     ENABLE_ONEDRIVE_BUSINESS,
     ENABLE_ONEDRIVE_PERSONAL,
+    ENABLE_PASSWORD_AUTH,
     # OpenAI
     ENV,
     FRONTEND_BUILD_DIR,
@@ -64,12 +65,14 @@ from open_webui.config import (
     ONEDRIVE_CLIENT_ID_PERSONAL,
     ONEDRIVE_SHAREPOINT_TENANT_ID,
     ONEDRIVE_SHAREPOINT_URL,
+    SORANE_AVATAR_SETTINGS_URL,
     STATIC_DIR,
     THREAD_POOL_SIZE,
     THREAD_POOL_THREAD_NAME_PREFIX,
     WEBUI_AUTH,
     WEBUI_NAME,
     async_reset_config,
+    has_sorane_account,
     import_legacy_config_json,
     seed_registered_defaults,
 )
@@ -563,7 +566,7 @@ apply_orjson_http_json()
 # Do not alter, remove, obscure, or replace it except as LICENSE permits:
 # https://docs.openwebui.com/license.
 app = FastAPI(
-    title='Open WebUI',
+    title=WEBUI_NAME,
     docs_url='/docs' if ENV == 'dev' else None,
     openapi_url='/openapi.json' if ENV == 'dev' else None,
     redoc_url=None,
@@ -2419,10 +2422,6 @@ async def get_app_config(request: Request):
             await Groups.get_groups_by_member_id(user.id, include_inherited=True)
         )
 
-    onboarding = False
-    if user is None:
-        onboarding = not await Users.has_users()
-
     license_metadata = getattr(app.state, 'LICENSE_METADATA', None)
     user_count = await Users.get_num_users() if license_metadata else None
     config = await Config.get_many(
@@ -2497,21 +2496,34 @@ async def get_app_config(request: Request):
         'ui.watermark',
     )
 
+    # An OAuth-only instance has no local first-user setup.
+    oauth_providers = (
+        {name: provider.get('name', name) for name, provider in OAUTH_PROVIDERS.items()}
+        if config.get('oauth.enable', True)
+        else {}
+    )
+    enable_login_form = ENABLE_PASSWORD_AUTH and bool(config.get('ui.enable_login_form'))
+    enable_ldap = ENABLE_PASSWORD_AUTH and bool(config.get('ldap.enable'))
+    onboarding = (
+        user is None
+        and (enable_login_form or enable_ldap or not oauth_providers)
+        and not await Users.has_users()
+    )
+
     return {
         **({'onboarding': True} if onboarding else {}),
+        **(
+            {'sorane_avatar_settings_url': SORANE_AVATAR_SETTINGS_URL}
+            if user and has_sorane_account(user.oauth)
+            else {}
+        ),
         'status': True,
         'name': app.state.WEBUI_NAME,
         'version': VERSION,
         'default_locale': str(DEFAULT_LOCALE),
         'i18n': config.get('ui.i18n') or {},
         'oauth': {
-            # Hide providers (and thus the login buttons / auto-redirect) when OAuth
-            # is disabled, without clearing the admin's provider configuration.
-            'providers': (
-                {name: provider.get('name', name) for name, provider in OAUTH_PROVIDERS.items()}
-                if config.get('oauth.enable', True)
-                else {}
-            ),
+            'providers': oauth_providers,
             'auto_redirect': config.get('oauth.auto_redirect'),
         },
         'features': {
@@ -2522,9 +2534,10 @@ async def get_app_config(request: Request):
             'auth': WEBUI_AUTH,
             'auth_trusted_header': bool(WEBUI_AUTH_TRUSTED_EMAIL_HEADER),
             'enable_signup_password_confirmation': ENABLE_SIGNUP_PASSWORD_CONFIRMATION,
-            'enable_ldap': config.get('ldap.enable'),
-            'enable_signup': config.get('ui.enable_signup'),
-            'enable_login_form': config.get('ui.enable_login_form'),
+            'enable_ldap': enable_ldap,
+            'enable_signup': ENABLE_PASSWORD_AUTH and bool(config.get('ui.enable_signup')),
+            'enable_login_form': enable_login_form,
+            'enable_password_auth': ENABLE_PASSWORD_AUTH,
             'enable_websocket': ENABLE_WEBSOCKET_SUPPORT,
             **(
                 {'websocket_heartbeat_interval': WEBSOCKET_HEARTBEAT_INTERVAL}
@@ -2535,7 +2548,9 @@ async def get_app_config(request: Request):
             **(
                 {
                     'enable_api_keys': config.get('auth.enable_api_keys'),
-                    'enable_password_change_form': config.get('ui.enable_password_change_form'),
+                    'enable_password_change_form': (
+                        ENABLE_PASSWORD_AUTH and bool(config.get('ui.enable_password_change_form'))
+                    ),
                     'enable_version_update_check': ENABLE_VERSION_UPDATE_CHECK,
                     'enable_pyodide_file_persistence': ENABLE_PYODIDE_FILE_PERSISTENCE,
                     'enable_public_active_users_count': ENABLE_PUBLIC_ACTIVE_USERS_COUNT,
@@ -3133,9 +3148,15 @@ async def get_manifest_json():
                     'purpose': 'any',
                 },
                 {
-                    'src': '/static/logo.png',
+                    'src': '/static/web-app-manifest-192x192.png',
                     'type': 'image/png',
-                    'sizes': '500x500',
+                    'sizes': '192x192',
+                    'purpose': 'maskable',
+                },
+                {
+                    'src': '/static/web-app-manifest-512x512.png',
+                    'type': 'image/png',
+                    'sizes': '512x512',
                     'purpose': 'maskable',
                 },
             ],
@@ -3289,7 +3310,7 @@ def swagger_ui_html(*args, **kwargs):
         **kwargs,
         swagger_js_url='/static/swagger-ui/swagger-ui-bundle.js',
         swagger_css_url='/static/swagger-ui/swagger-ui.css',
-        swagger_favicon_url='/static/swagger-ui/favicon.png',
+        swagger_favicon_url='/static/favicon.png',
     )
 
 

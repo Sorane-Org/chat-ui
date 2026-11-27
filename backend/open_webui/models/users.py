@@ -278,7 +278,7 @@ class ApiKeyModel(BaseModel):
 
 
 class UpdateProfileForm(BaseModel):
-    profile_image_url: str
+    profile_image_url: str | None = None
     name: str
     bio: str | None = None
     gender: str | None = None
@@ -293,8 +293,8 @@ class UpdateProfileForm(BaseModel):
 
     @field_validator('profile_image_url')
     @classmethod
-    def check_profile_image_url(cls, v: str) -> str:
-        return validate_image_url(v)
+    def check_profile_image_url(cls, v: str | None) -> str | None:
+        return validate_image_url(v) if v is not None else None
 
 
 class UserGroupIdsModel(UserModel):
